@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#1976D2</color>
+    <color name="colorPrimaryDark">#115293</color>
+    <color name="colorAccent">#FF4081</color>
+
+    <!-- কাস্টম লক UI রঙ -->
+    <color name="lock_gradient_start">#1A0033</color>
+    <color name="lock_gradient_center">#4A0E5C</color>
+    <color name="lock_gradient_end">#FF1493</color>
+    <color name="lock_accent_pink">#FF6FE0</color>
+    <color name="lock_glass_white">#33FFFFFF</color>
+</resources>

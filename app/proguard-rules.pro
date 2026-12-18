@@ -1,0 +1,2 @@
+-keep class com.example.remotebot.** { *; }
+-keep class org.json.** { *; }
