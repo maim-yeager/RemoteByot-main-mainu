@@ -31,22 +31,6 @@ import java.util.concurrent.*;
 
 /**
  * RemoteBot মূল ফোরগ্রাউন্ড সার্ভিস।
- *
- * বৈশিষ্ট্য:
- * - Telegram long-polling
- * - Inline Keyboard কন্ট্রোল প্যানেল (callback_query ভিত্তিক)
- * - ReplyKeyboard fallback (পুরনো কমান্ড টেক্সট মেনু)
- * - সব কমান্ড একীভূত executeCommand() এর মাধ্যমে
- * - PBKDF2 PIN যাচাই (PinManager)
- * - Flashlight, Screen, Audio, Screenshot, ScreenLock, Gallery সব মডিউল
- * - GPS, App Usage, Notification Monitor, App Block, Keylog
- * - Android 14+ FGS টাইপ (dataSync) সমর্থিত
- *
- * নিরাপত্তা:
- * - isAuthorized(chatId) — strict allowlist
- * - PIN লক সক্রিয় থাকলে /unlock ছাড়া কোনো কমান্ড চলে না
- * - /pin set Telegram থেকে নিষিদ্ধ (শুধু MainActivity থেকে)
- * - Telegram থেকে কখনো PIN পরিবর্তন বা bypass নয়
  */
 public class BotService extends Service {
 
@@ -246,609 +230,610 @@ public class BotService extends Service {
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setOngoing(true).build();
     }
+
     // ==================== INLINE KEYBOARD BUILDER ====================
 
-private JSONObject inlineBtn(String text, String callbackData) throws Exception {
-    return new JSONObject().put("text", text).put("callback_data", callbackData);
-}
+    private JSONObject inlineBtn(String text, String callbackData) throws Exception {
+        return new JSONObject().put("text", text).put("callback_data", callbackData);
+    }
 
-private String buildInlineKeyboard(JSONArray rows) throws Exception {
-    JSONObject markup = new JSONObject();
-    markup.put("inline_keyboard", rows);
-    return markup.toString();
-}
+    private String buildInlineKeyboard(JSONArray rows) throws Exception {
+        JSONObject markup = new JSONObject();
+        markup.put("inline_keyboard", rows);
+        return markup.toString();
+    }
 
-// ==================== CALLBACK HANDLER ====================
+    // ==================== CALLBACK HANDLER ====================
 
-private void handleCallback(long chatId, int messageId, String data) {
-    try {
-        // PIN লক সক্রিয় থাকলে শুধু unlock অনুমোদিত
-        if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("pin_lock", false)
-                && !data.startsWith("menu:main")) {
-            api.editMessageText(chatId, messageId,
-                    "🔒 Bot is locked. Use /unlock <pin> first.", null);
-            return;
+    private void handleCallback(long chatId, int messageId, String data) {
+        try {
+            // PIN লক সক্রিয় থাকলে শুধু unlock অনুমোদিত
+            if (getSharedPreferences(PREF, MODE_PRIVATE).getBoolean("pin_lock", false)
+                    && !data.startsWith("menu:main")) {
+                api.editMessageText(chatId, messageId,
+                        "🔒 Bot is locked. Use /unlock <pin> first.", null);
+                return;
+            }
+
+            String[] parts = data.split(":", 2);
+            String group = parts[0];
+            String action = parts.length > 1 ? parts[1] : "";
+
+            switch (group) {
+                case "menu": handleMenuCallback(chatId, messageId, action); break;
+                case "action": handleActionCallback(chatId, messageId, action); break;
+                case "flash": handleFlashCallback(chatId, messageId, action); break;
+                case "screen": handleScreenCallback(chatId, messageId, action); break;
+                case "loc": handleLocationCallback(chatId, messageId, action); break;
+                case "rec": handleRecordCallback(chatId, messageId, action); break;
+                case "gal": handleGalleryCallback(chatId, messageId, action); break;
+                case "lock": handleLockCallback(chatId, messageId, action); break;
+                case "notif": handleNotifCallback(chatId, messageId, action); break;
+                case "usage": handleUsageCallback(chatId, messageId, action); break;
+                case "scrrec": handleScreenRecCallback(chatId, messageId, action); break;
+                case "dev": handleDeviceCallback(chatId, messageId, action); break;
+                case "security": handleSecurityCallback(chatId, messageId, action); break;
+                default:
+                    api.editMessageText(chatId, messageId,
+                            "Unknown action: " + data, null);
+            }
+        } catch (Exception e) {
+            api.sendMessage(chatId, "Callback error: " + e.getMessage());
         }
+    }
 
-        String[] parts = data.split(":", 2);
-        String group = parts[0];
-        String action = parts.length > 1 ? parts[1] : "";
+    private void handleMenuCallback(long chatId, int messageId, String action)
+            throws Exception {
+        switch (action) {
+            case "main":
+                showMainInlineMenu(chatId, messageId);
+                break;
+            case "status":
+                api.editMessageText(chatId, messageId,
+                        buildDeviceStatusText(),
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔄 Refresh", "menu:status"))
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "info":
+                api.editMessageText(chatId, messageId,
+                        deviceInfo(),
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "flash":
+                api.editMessageText(chatId, messageId,
+                        "🔦 <b>Flashlight Control</b>\nChoose an option:",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔦 ON", "flash:on"))
+                                        .put(inlineBtn("🔦 OFF", "flash:off")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Status", "flash:status")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "screen":
+                api.editMessageText(chatId, messageId,
+                        "🖥️ <b>Screen Control</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("☀️ ON", "screen:on"))
+                                        .put(inlineBtn("🌙 OFF", "screen:off")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Status", "screen:status")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📸 Screenshot", "action:screenshot"))
+                                        .put(inlineBtn("🎬 Recording", "scrrec:menu")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "location":
+                api.editMessageText(chatId, messageId,
+                        "📍 <b>Location</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📍 Get Now", "loc:now")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("▶️ Live ON", "loc:live_on"))
+                                        .put(inlineBtn("⏹️ Live OFF", "loc:live_off")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Status", "loc:status")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "gallery":
+                api.editMessageText(chatId, messageId,
+                        "🖼️ <b>Gallery</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🖼️ Latest", "gal:latest"))
+                                        .put(inlineBtn("📂 Folders", "gal:folders")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("⬅️ Prev", "gal:prev"))
+                                        .put(inlineBtn("➡️ Next", "gal:next")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Status", "gal:status")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "audio":
+                api.editMessageText(chatId, messageId,
+                        "🎙️ <b>Audio Recording</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("10s", "rec:10"))
+                                        .put(inlineBtn("30s", "rec:30"))
+                                        .put(inlineBtn("60s", "rec:60")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Status", "rec:status"))
+                                        .put(inlineBtn("⏹️ Stop", "rec:stop")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "notif":
+                api.editMessageText(chatId, messageId,
+                        "🔔 <b>Notifications</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔔 All ON", "notif:on"))
+                                        .put(inlineBtn("🔕 All OFF", "notif:off")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Status", "notif:status")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "usage":
+                api.editMessageText(chatId, messageId,
+                        "📱 <b>App Usage</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Today", "usage:today"))
+                                        .put(inlineBtn("📅 Week", "usage:week")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🏆 Top", "usage:top"))
+                                        .put(inlineBtn("📜 History", "usage:history")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Status", "usage:status")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "lock":
+                api.editMessageText(chatId, messageId,
+                        "🔒 <b>Device Lock</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔒 Activate Lock", "lock:activate")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("📊 Lock Status", "lock:status"))
+                                        .put(inlineBtn("🔓 Overlay OFF", "lock:overlay_off")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "security":
+                api.editMessageText(chatId, messageId,
+                        "🛡️ <b>Security</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔐 PIN Status", "security:pinstatus")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🛡️ Device Admin", "security:admin")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "settings":
+                api.editMessageText(chatId, messageId,
+                        "⚙️ <b>Settings</b>\nConfigure permissions in-app.",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "help":
+                api.editMessageText(chatId, messageId,
+                        helpText(),
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+            case "screenrec":
+                api.editMessageText(chatId, messageId,
+                        "🎬 <b>Screen Recording</b>",
+                        buildInlineKeyboard(new JSONArray()
+                                .put(new JSONArray()
+                                        .put(inlineBtn("10s", "scrrec:10"))
+                                        .put(inlineBtn("30s", "scrrec:30")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("⏹️ Stop", "scrrec:stop")))
+                                .put(new JSONArray()
+                                        .put(inlineBtn("🔙 Main", "menu:main")))));
+                break;
+        }
+    }
 
-        switch (group) {
-            case "menu": handleMenuCallback(chatId, messageId, action); break;
-            case "action": handleActionCallback(chatId, messageId, action); break;
-            case "flash": handleFlashCallback(chatId, messageId, action); break;
-            case "screen": handleScreenCallback(chatId, messageId, action); break;
-            case "loc": handleLocationCallback(chatId, messageId, action); break;
-            case "rec": handleRecordCallback(chatId, messageId, action); break;
-            case "gal": handleGalleryCallback(chatId, messageId, action); break;
-            case "lock": handleLockCallback(chatId, messageId, action); break;
-            case "notif": handleNotifCallback(chatId, messageId, action); break;
-            case "usage": handleUsageCallback(chatId, messageId, action); break;
-            case "scrrec": handleScreenRecCallback(chatId, messageId, action); break;
-            case "dev": handleDeviceCallback(chatId, messageId, action); break;
-            case "security": handleSecurityCallback(chatId, messageId, action); break;
+    private void showMainInlineMenu(long chatId, int messageId) throws Exception {
+        JSONArray rows = new JSONArray();
+        rows.put(new JSONArray()
+                .put(inlineBtn("📊 DEVICE STATUS", "menu:status"))
+                .put(inlineBtn("ℹ️ DEVICE INFO", "menu:info")));
+        rows.put(new JSONArray()
+                .put(inlineBtn("🔋 BATTERY", "action:battery"))
+                .put(inlineBtn("📍 LOCATION", "menu:location")));
+        rows.put(new JSONArray()
+                .put(inlineBtn("🔦 FLASHLIGHT", "menu:flash"))
+                .put(inlineBtn("🖥️ SCREEN CONTROL", "menu:screen")));
+        rows.put(new JSONArray()
+                .put(inlineBtn("📸 SCREENSHOT", "action:screenshot"))
+                .put(inlineBtn("🎬 SCREEN RECORDING", "menu:screenrec")));
+        rows.put(new JSONArray()
+                .put(inlineBtn("🖼️ GALLERY", "menu:gallery"))
+                .put(inlineBtn("🎙️ AUDIO RECORDING", "menu:audio")));
+        rows.put(new JSONArray()
+                .put(inlineBtn("🔔 NOTIFICATIONS", "menu:notif"))
+                .put(inlineBtn("📱 APP USAGE", "menu:usage")));
+        rows.put(new JSONArray()
+                .put(inlineBtn("🔒 DEVICE LOCK", "menu:lock"))
+                .put(inlineBtn("🛡️ SECURITY", "menu:security")));
+        rows.put(new JSONArray()
+                .put(inlineBtn("⚙️ SETTINGS", "menu:settings"))
+                .put(inlineBtn("❓ HELP", "menu:help")));
+
+        String kb = buildInlineKeyboard(rows);
+        if (messageId != 0) {
+            api.editMessageText(chatId, messageId,
+                    "🖥️ <b>MAIM REMOTE CONTROL PANEL</b>\nSelect an option:", kb);
+        } else {
+            api.sendMessageWithKeyboard(chatId,
+                    "🖥️ <b>MAIM REMOTE CONTROL PANEL</b>\nSelect an option:", kb);
+        }
+    }
+
+    private String buildDeviceStatusText() {
+        StringBuilder sb = new StringBuilder("📊 <b>Device Status</b>\n\n");
+        sb.append(deviceInfo()).append("\n\n");
+        sb.append(batteryInfo()).append("\n\n");
+        sb.append("🔦 Flashlight: ").append(FlashlightManager.isOn() ? "ON" : "OFF").append("\n");
+        sb.append("🎙️ Recording: ").append(AudioRecordManager.isRecording() ? "active" : "idle").append("\n");
+        sb.append("📍 Live GPS: ").append(liveLocRunning ? "ON" : "OFF").append("\n");
+        sb.append("🔒 Screen Lock: ").append(ScreenLockManager.isLocked(this) ? "LOCKED" : "unlocked");
+        return sb.toString();
+    }
+
+    // ==================== ACTION CALLBACK (top-level buttons) ====================
+
+    private void handleActionCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "battery":
+                api.editMessageText(chatId, messageId, batteryInfo(),
+                        safeBackKeyboard());
+                break;
+            case "screenshot":
+                handleScreenshotCommand(chatId);
+                api.editMessageText(chatId, messageId,
+                        "📸 Screenshot requested. Waiting for consent if needed...",
+                        safeBackKeyboard());
+                break;
             default:
-                api.editMessageText(chatId, messageId,
-                        "Unknown action: " + data, null);
-        }
-    } catch (Exception e) {
-        api.sendMessage(chatId, "Callback error: " + e.getMessage());
-    }
-}
-
-private void handleMenuCallback(long chatId, int messageId, String action)
-        throws Exception {
-    switch (action) {
-        case "main":
-            showMainInlineMenu(chatId, messageId);
-            break;
-        case "status":
-            api.editMessageText(chatId, messageId,
-                    buildDeviceStatusText(),
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔄 Refresh", "menu:status"))
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "info":
-            api.editMessageText(chatId, messageId,
-                    deviceInfo(),
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "flash":
-            api.editMessageText(chatId, messageId,
-                    "🔦 <b>Flashlight Control</b>\nChoose an option:",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔦 ON", "flash:on"))
-                                    .put(inlineBtn("🔦 OFF", "flash:off")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Status", "flash:status")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "screen":
-            api.editMessageText(chatId, messageId,
-                    "🖥️ <b>Screen Control</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("☀️ ON", "screen:on"))
-                                    .put(inlineBtn("🌙 OFF", "screen:off")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Status", "screen:status")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📸 Screenshot", "action:screenshot"))
-                                    .put(inlineBtn("🎬 Recording", "scrrec:menu")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "location":
-            api.editMessageText(chatId, messageId,
-                    "📍 <b>Location</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📍 Get Now", "loc:now")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("▶️ Live ON", "loc:live_on"))
-                                    .put(inlineBtn("⏹️ Live OFF", "loc:live_off")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Status", "loc:status")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "gallery":
-            api.editMessageText(chatId, messageId,
-                    "🖼️ <b>Gallery</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🖼️ Latest", "gal:latest"))
-                                    .put(inlineBtn("📂 Folders", "gal:folders")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("⬅️ Prev", "gal:prev"))
-                                    .put(inlineBtn("➡️ Next", "gal:next")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Status", "gal:status")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "audio":
-            api.editMessageText(chatId, messageId,
-                    "🎙️ <b>Audio Recording</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("10s", "rec:10"))
-                                    .put(inlineBtn("30s", "rec:30"))
-                                    .put(inlineBtn("60s", "rec:60")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Status", "rec:status"))
-                                    .put(inlineBtn("⏹️ Stop", "rec:stop")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "notif":
-            api.editMessageText(chatId, messageId,
-                    "🔔 <b>Notifications</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔔 All ON", "notif:on"))
-                                    .put(inlineBtn("🔕 All OFF", "notif:off")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Status", "notif:status")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "usage":
-            api.editMessageText(chatId, messageId,
-                    "📱 <b>App Usage</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Today", "usage:today"))
-                                    .put(inlineBtn("📅 Week", "usage:week")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🏆 Top", "usage:top"))
-                                    .put(inlineBtn("📜 History", "usage:history")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Status", "usage:status")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "lock":
-            api.editMessageText(chatId, messageId,
-                    "🔒 <b>Device Lock</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔒 Activate Lock", "lock:activate")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("📊 Lock Status", "lock:status"))
-                                    .put(inlineBtn("🔓 Overlay OFF", "lock:overlay_off")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "security":
-            api.editMessageText(chatId, messageId,
-                    "🛡️ <b>Security</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔐 PIN Status", "security:pinstatus")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🛡️ Device Admin", "security:admin")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "settings":
-            api.editMessageText(chatId, messageId,
-                    "⚙️ <b>Settings</b>\nConfigure permissions in-app.",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "help":
-            api.editMessageText(chatId, messageId,
-                    helpText(),
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-        case "screenrec":
-            api.editMessageText(chatId, messageId,
-                    "🎬 <b>Screen Recording</b>",
-                    buildInlineKeyboard(new JSONArray()
-                            .put(new JSONArray()
-                                    .put(inlineBtn("10s", "scrrec:10"))
-                                    .put(inlineBtn("30s", "scrrec:30")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("⏹️ Stop", "scrrec:stop")))
-                            .put(new JSONArray()
-                                    .put(inlineBtn("🔙 Main", "menu:main")))));
-            break;
-    }
-}
-
-private void showMainInlineMenu(long chatId, int messageId) throws Exception {
-    JSONArray rows = new JSONArray();
-    rows.put(new JSONArray()
-            .put(inlineBtn("📊 DEVICE STATUS", "menu:status"))
-            .put(inlineBtn("ℹ️ DEVICE INFO", "menu:info")));
-    rows.put(new JSONArray()
-            .put(inlineBtn("🔋 BATTERY", "action:battery"))
-            .put(inlineBtn("📍 LOCATION", "menu:location")));
-    rows.put(new JSONArray()
-            .put(inlineBtn("🔦 FLASHLIGHT", "menu:flash"))
-            .put(inlineBtn("🖥️ SCREEN CONTROL", "menu:screen")));
-    rows.put(new JSONArray()
-            .put(inlineBtn("📸 SCREENSHOT", "action:screenshot"))
-            .put(inlineBtn("🎬 SCREEN RECORDING", "menu:screenrec")));
-    rows.put(new JSONArray()
-            .put(inlineBtn("🖼️ GALLERY", "menu:gallery"))
-            .put(inlineBtn("🎙️ AUDIO RECORDING", "menu:audio")));
-    rows.put(new JSONArray()
-            .put(inlineBtn("🔔 NOTIFICATIONS", "menu:notif"))
-            .put(inlineBtn("📱 APP USAGE", "menu:usage")));
-    rows.put(new JSONArray()
-            .put(inlineBtn("🔒 DEVICE LOCK", "menu:lock"))
-            .put(inlineBtn("🛡️ SECURITY", "menu:security")));
-    rows.put(new JSONArray()
-            .put(inlineBtn("⚙️ SETTINGS", "menu:settings"))
-            .put(inlineBtn("❓ HELP", "menu:help")));
-
-    String kb = buildInlineKeyboard(rows);
-    if (messageId != 0) {
-        api.editMessageText(chatId, messageId,
-                "🖥️ <b>MAIM REMOTE CONTROL PANEL</b>\nSelect an option:", kb);
-    } else {
-        api.sendMessageWithKeyboard(chatId,
-                "🖥️ <b>MAIM REMOTE CONTROL PANEL</b>\nSelect an option:", kb);
-    }
-}
-
-private String buildDeviceStatusText() {
-    StringBuilder sb = new StringBuilder("📊 <b>Device Status</b>\n\n");
-    sb.append(deviceInfo()).append("\n\n");
-    sb.append(batteryInfo()).append("\n\n");
-    sb.append("🔦 Flashlight: ").append(FlashlightManager.isOn() ? "ON" : "OFF").append("\n");
-    sb.append("🎙️ Recording: ").append(AudioRecordManager.isRecording() ? "active" : "idle").append("\n");
-    sb.append("📍 Live GPS: ").append(liveLocRunning ? "ON" : "OFF").append("\n");
-    sb.append("🔒 Screen Lock: ").append(ScreenLockManager.isLocked(this) ? "LOCKED" : "unlocked");
-    return sb.toString();
-}
-
-// ==================== ACTION CALLBACK (top-level buttons) ====================
-
-private void handleActionCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "battery":
-            api.editMessageText(chatId, messageId, batteryInfo(),
-                    safeBackKeyboard());
-            break;
-        case "screenshot":
-            handleScreenshotCommand(chatId);
-            api.editMessageText(chatId, messageId,
-                    "📸 Screenshot requested. Waiting for consent if needed...",
-                    safeBackKeyboard());
-            break;
-        default:
-            api.sendMessage(chatId, "Unknown action: " + action);
-    }
-}
-
-private String safeBackKeyboard() {
-    try {
-        return buildInlineKeyboard(new JSONArray()
-                .put(new JSONArray()
-                        .put(inlineBtn("🔙 Main", "menu:main"))));
-    } catch (Exception e) { return null; }
-}
-
-// ==================== FLASH CALLBACK ====================
-
-private void handleFlashCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "on": {
-            String r = FlashlightManager.turnOn(this);
-            api.editMessageText(chatId, messageId, r, safeBackKeyboard());
-            break;
-        }
-        case "off": {
-            String r = FlashlightManager.turnOff(this);
-            api.editMessageText(chatId, messageId, r, safeBackKeyboard());
-            break;
-        }
-        case "status": {
-            String r = FlashlightManager.getStatus(this);
-            api.editMessageText(chatId, messageId, r, safeBackKeyboard());
-            break;
+                api.sendMessage(chatId, "Unknown action: " + action);
         }
     }
-}
 
-// ==================== SCREEN CALLBACK ====================
-
-private void handleScreenCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "on":
-            api.editMessageText(chatId, messageId,
-                    ScreenControlHelper.screenOn(this), safeBackKeyboard());
-            break;
-        case "off":
-            api.editMessageText(chatId, messageId,
-                    ScreenControlHelper.screenOff(this), safeBackKeyboard());
-            break;
-        case "status":
-            api.editMessageText(chatId, messageId,
-                    ScreenControlHelper.screenStatus(this), safeBackKeyboard());
-            break;
+    private String safeBackKeyboard() {
+        try {
+            return buildInlineKeyboard(new JSONArray()
+                    .put(new JSONArray()
+                            .put(inlineBtn("🔙 Main", "menu:main"))));
+        } catch (Exception e) { return null; }
     }
-}
 
-// ==================== LOCATION CALLBACK ====================
+    // ==================== FLASH CALLBACK ====================
 
-private void handleLocationCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "now":
-            workers.submit(() -> sendLocation(chatId));
-            api.editMessageText(chatId, messageId,
-                    "📍 Fetching location...", safeBackKeyboard());
-            break;
-        case "live_on":
-            handleLiveLocation(chatId, "on");
-            api.editMessageText(chatId, messageId,
-                    "📍 Live location ON (every 10s)", safeBackKeyboard());
-            break;
-        case "live_off":
-            handleLiveLocation(chatId, "off");
-            api.editMessageText(chatId, messageId,
-                    "📍 Live location OFF", safeBackKeyboard());
-            break;
-        case "status": {
-            String s = "📍 Live: " + (liveLocRunning ? "ON" : "OFF");
-            api.editMessageText(chatId, messageId, s, safeBackKeyboard());
-            break;
-        }
-    }
-}
-
-// ==================== RECORD CALLBACK ====================
-
-private void handleRecordCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "10":
-        case "30":
-        case "60": {
-            if (AudioRecordManager.isRecording()) {
-                api.editMessageText(chatId, messageId,
-                        "⚠️ Already recording.", safeBackKeyboard());
+    private void handleFlashCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "on": {
+                String r = FlashlightManager.turnOn(this);
+                api.editMessageText(chatId, messageId, r, safeBackKeyboard());
                 break;
             }
-            int secs = Integer.parseInt(action);
-            Intent svc = new Intent(this, AudioRecordService.class);
-            svc.putExtra("seconds", secs);
-            svc.putExtra("chat_id", chatId);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc);
-            else startService(svc);
-            api.editMessageText(chatId, messageId,
-                    "🎙️ Recording started (" + secs + "s max).",
-                    safeBackKeyboard());
-            break;
-        }
-        case "status": {
-            String s;
-            if (!AudioRecordManager.isRecording()) {
-                s = "⏹️ Not recording.";
-            } else {
-                s = "🎙️ Recording\nElapsed: " + AudioRecordManager.getElapsedSeconds()
-                        + "s\nRemaining: " + AudioRecordManager.getRemainingSeconds() + "s";
+            case "off": {
+                String r = FlashlightManager.turnOff(this);
+                api.editMessageText(chatId, messageId, r, safeBackKeyboard());
+                break;
             }
-            api.editMessageText(chatId, messageId, s, safeBackKeyboard());
-            break;
+            case "status": {
+                String r = FlashlightManager.getStatus(this);
+                api.editMessageText(chatId, messageId, r, safeBackKeyboard());
+                break;
+            }
         }
-        case "stop": {
-            if (!AudioRecordManager.isRecording()) {
-                api.editMessageText(chatId, messageId, "⏹️ Not recording.",
+    }
+
+    // ==================== SCREEN CALLBACK ====================
+
+    private void handleScreenCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "on":
+                api.editMessageText(chatId, messageId,
+                        ScreenControlHelper.screenOn(this), safeBackKeyboard());
+                break;
+            case "off":
+                api.editMessageText(chatId, messageId,
+                        ScreenControlHelper.screenOff(this), safeBackKeyboard());
+                break;
+            case "status":
+                api.editMessageText(chatId, messageId,
+                        ScreenControlHelper.screenStatus(this), safeBackKeyboard());
+                break;
+        }
+    }
+
+    // ==================== LOCATION CALLBACK ====================
+
+    private void handleLocationCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "now":
+                workers.submit(() -> sendLocation(chatId));
+                api.editMessageText(chatId, messageId,
+                        "📍 Fetching location...", safeBackKeyboard());
+                break;
+            case "live_on":
+                handleLiveLocation(chatId, "on");
+                api.editMessageText(chatId, messageId,
+                        "📍 Live location ON (every 10s)", safeBackKeyboard());
+                break;
+            case "live_off":
+                handleLiveLocation(chatId, "off");
+                api.editMessageText(chatId, messageId,
+                        "📍 Live location OFF", safeBackKeyboard());
+                break;
+            case "status": {
+                String s = "📍 Live: " + (liveLocRunning ? "ON" : "OFF");
+                api.editMessageText(chatId, messageId, s, safeBackKeyboard());
+                break;
+            }
+        }
+    }
+
+    // ==================== RECORD CALLBACK ====================
+
+    private void handleRecordCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "10":
+            case "30":
+            case "60": {
+                if (AudioRecordManager.isRecording()) {
+                    api.editMessageText(chatId, messageId,
+                            "⚠️ Already recording.", safeBackKeyboard());
+                    break;
+                }
+                int secs = Integer.parseInt(action);
+                Intent svc = new Intent(this, AudioRecordService.class);
+                svc.putExtra("seconds", secs);
+                svc.putExtra("chat_id", chatId);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc);
+                else startService(svc);
+                api.editMessageText(chatId, messageId,
+                        "🎙️ Recording started (" + secs + "s max).",
                         safeBackKeyboard());
                 break;
             }
-            Intent stopSvc = new Intent(this, AudioRecordService.class);
-            stopSvc.setAction(AudioRecordService.ACTION_STOP);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(stopSvc);
-            else startService(stopSvc);
-            api.editMessageText(chatId, messageId, "🛑 Stopping...",
-                    safeBackKeyboard());
-            break;
+            case "status": {
+                String s;
+                if (!AudioRecordManager.isRecording()) {
+                    s = "⏹️ Not recording.";
+                } else {
+                    s = "🎙️ Recording\nElapsed: " + AudioRecordManager.getElapsedSeconds()
+                            + "s\nRemaining: " + AudioRecordManager.getRemainingSeconds() + "s";
+                }
+                api.editMessageText(chatId, messageId, s, safeBackKeyboard());
+                break;
+            }
+            case "stop": {
+                if (!AudioRecordManager.isRecording()) {
+                    api.editMessageText(chatId, messageId, "⏹️ Not recording.",
+                            safeBackKeyboard());
+                    break;
+                }
+                Intent stopSvc = new Intent(this, AudioRecordService.class);
+                stopSvc.setAction(AudioRecordService.ACTION_STOP);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(stopSvc);
+                else startService(stopSvc);
+                api.editMessageText(chatId, messageId, "🛑 Stopping...",
+                        safeBackKeyboard());
+                break;
+            }
         }
     }
-}
 
-// ==================== SCREEN RECORD CALLBACK ====================
+    // ==================== SCREEN RECORD CALLBACK ====================
 
-private void handleScreenRecCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "10":
-        case "30": {
-            int secs = Integer.parseInt(action);
-            requestScreenRecord(chatId, secs);
-            api.editMessageText(chatId, messageId,
-                    "🎬 Screen recording requested (" + secs + "s). "
-                            + "Approve consent dialog.", safeBackKeyboard());
-            break;
-        }
-        case "stop": {
-            Intent i = new Intent(this, ScreenRecorderService.class);
-            i.setAction("STOP");
-            try { startService(i); } catch (Exception ignored) {}
-            api.editMessageText(chatId, messageId,
-                    "🛑 Screen recording stop requested.", safeBackKeyboard());
-            break;
-        }
-    }
-}
-
-// ==================== GALLERY CALLBACK ====================
-
-private void handleGalleryCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "latest":
-            workers.submit(() -> sendGallery(chatId, 5));
-            api.editMessageText(chatId, messageId,
-                    "🖼️ Sending latest photos...", safeBackKeyboard());
-            break;
-        case "folders":
-            api.editMessageText(chatId, messageId,
-                    "🖼️ Opening gallery browser...", safeBackKeyboard());
-            showGalleryRoots(chatId);
-            break;
-        case "prev":
-            workers.submit(() -> sendGalleryPage(chatId, -1));
-            api.editMessageText(chatId, messageId,
-                    "🖼️ Fetching previous page...", safeBackKeyboard());
-            break;
-        case "next":
-            workers.submit(() -> sendGalleryPage(chatId, 1));
-            api.editMessageText(chatId, messageId,
-                    "🖼️ Fetching next page...", safeBackKeyboard());
-            break;
-        case "status": {
-            int page = getSharedPreferences(PREF, MODE_PRIVATE).getInt("gallery_page", 0);
-            api.editMessageText(chatId, messageId,
-                    "🖼️ Gallery page: " + page, safeBackKeyboard());
-            break;
+    private void handleScreenRecCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "10":
+            case "30": {
+                int secs = Integer.parseInt(action);
+                requestScreenRecord(chatId, secs);
+                api.editMessageText(chatId, messageId,
+                        "🎬 Screen recording requested (" + secs + "s). "
+                                + "Approve consent dialog.", safeBackKeyboard());
+                break;
+            }
+            case "stop": {
+                Intent i = new Intent(this, ScreenRecorderService.class);
+                i.setAction("STOP");
+                try { startService(i); } catch (Exception ignored) {}
+                api.editMessageText(chatId, messageId,
+                        "🛑 Screen recording stop requested.", safeBackKeyboard());
+                break;
+            }
         }
     }
-}
 
-// ==================== LOCK CALLBACK ====================
+    // ==================== GALLERY CALLBACK ====================
 
-private void handleLockCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "activate":
-            startOverlayLock(chatId);
-            api.editMessageText(chatId, messageId,
-                    "🔒 Lock overlay requested.", safeBackKeyboard());
-            break;
-        case "overlay_off":
-            stopOverlayLock(chatId);
-            api.editMessageText(chatId, messageId,
-                    "🔓 Overlay lock removed.", safeBackKeyboard());
-            break;
-        case "status": {
-            StringBuilder s = new StringBuilder("🔒 Lock Status\n");
-            s.append("Overlay lock: ")
-                    .append(getSharedPreferences(PREF, MODE_PRIVATE)
-                            .getBoolean("lock_overlay", false) ? "ON" : "OFF")
-                    .append("\n");
-            s.append("Screen lock: ")
-                    .append(ScreenLockManager.isLocked(this) ? "ACTIVE" : "inactive")
-                    .append("\n");
-            long rem = ScreenLockManager.getLockoutRemaining(this);
-            if (rem > 0) s.append("Lockout remaining: ").append(rem / 1000).append("s");
-            api.editMessageText(chatId, messageId, s.toString(), safeBackKeyboard());
-            break;
+    private void handleGalleryCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "latest":
+                workers.submit(() -> sendGallery(chatId, 5));
+                api.editMessageText(chatId, messageId,
+                        "🖼️ Sending latest photos...", safeBackKeyboard());
+                break;
+            case "folders":
+                api.editMessageText(chatId, messageId,
+                        "🖼️ Opening gallery browser...", safeBackKeyboard());
+                showGalleryRoots(chatId);
+                break;
+            case "prev":
+                workers.submit(() -> sendGalleryPage(chatId, -1));
+                api.editMessageText(chatId, messageId,
+                        "🖼️ Fetching previous page...", safeBackKeyboard());
+                break;
+            case "next":
+                workers.submit(() -> sendGalleryPage(chatId, 1));
+                api.editMessageText(chatId, messageId,
+                        "🖼️ Fetching next page...", safeBackKeyboard());
+                break;
+            case "status": {
+                int page = getSharedPreferences(PREF, MODE_PRIVATE).getInt("gallery_page", 0);
+                api.editMessageText(chatId, messageId,
+                        "🖼️ Gallery page: " + page, safeBackKeyboard());
+                break;
+            }
         }
     }
-}
 
-// ==================== NOTIFICATION CALLBACK ====================
+    // ==================== LOCK CALLBACK ====================
 
-private void handleNotifCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "on":
-            getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                    .putBoolean("notif_enabled", true).apply();
-            api.editMessageText(chatId, messageId,
-                    "🔔 Notifications monitoring ON. "
-                            + "Ensure Notification Access is granted.",
-                    safeBackKeyboard());
-            break;
-        case "off":
-            getSharedPreferences(PREF, MODE_PRIVATE).edit()
-                    .putBoolean("notif_enabled", false).apply();
-            api.editMessageText(chatId, messageId,
-                    "🔕 Notifications monitoring OFF.", safeBackKeyboard());
-            break;
-        case "status": {
-            boolean on = getSharedPreferences(PREF, MODE_PRIVATE)
-                    .getBoolean("notif_enabled", true);
-            String s = "🔔 Notifications: " + (on ? "ON" : "OFF")
-                    + "\nAccess: " + (isNotificationAccessGranted() ? "granted" : "not granted");
-            api.editMessageText(chatId, messageId, s, safeBackKeyboard());
-            break;
+    private void handleLockCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "activate":
+                startOverlayLock(chatId);
+                api.editMessageText(chatId, messageId,
+                        "🔒 Lock overlay requested.", safeBackKeyboard());
+                break;
+            case "overlay_off":
+                stopOverlayLock(chatId);
+                api.editMessageText(chatId, messageId,
+                        "🔓 Overlay lock removed.", safeBackKeyboard());
+                break;
+            case "status": {
+                StringBuilder s = new StringBuilder("🔒 Lock Status\n");
+                s.append("Overlay lock: ")
+                        .append(getSharedPreferences(PREF, MODE_PRIVATE)
+                                .getBoolean("lock_overlay", false) ? "ON" : "OFF")
+                        .append("\n");
+                s.append("Screen lock: ")
+                        .append(ScreenLockManager.isLocked(this) ? "ACTIVE" : "inactive")
+                        .append("\n");
+                long rem = ScreenLockManager.getLockoutRemaining(this);
+                if (rem > 0) s.append("Lockout remaining: ").append(rem / 1000).append("s");
+                api.editMessageText(chatId, messageId, s.toString(), safeBackKeyboard());
+                break;
+            }
         }
     }
-}
 
-private boolean isNotificationAccessGranted() {
-    String flat = Settings.Secure.getString(getContentResolver(),
-            "enabled_notification_listeners");
-    return flat != null && flat.contains(getPackageName());
-}
+    // ==================== NOTIFICATION CALLBACK ====================
 
-// ==================== USAGE CALLBACK ====================
-
-private void handleUsageCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "today":
-            workers.submit(() -> api.sendMessage(chatId, AppUsageReporter.todayReport(this)));
-            api.editMessageText(chatId, messageId,
-                    "📊 Generating today's usage...", safeBackKeyboard());
-            break;
-        case "week":
-            workers.submit(() -> api.sendMessage(chatId, AppUsageReporter.weekReport(this)));
-            api.editMessageText(chatId, messageId,
-                    "📅 Generating weekly usage...", safeBackKeyboard());
-            break;
-        case "top":
-            workers.submit(() -> api.sendMessage(chatId, AppUsageReporter.topApps(this, 5)));
-            api.editMessageText(chatId, messageId,
-                    "🏆 Finding top apps...", safeBackKeyboard());
-            break;
-        case "history":
-            workers.submit(() -> api.sendMessage(chatId, AppUsageReporter.history(this)));
-            api.editMessageText(chatId, messageId,
-                    "📜 Fetching history...", safeBackKeyboard());
-            break;
-        case "status":
-            api.editMessageText(chatId, messageId,
-                    AppUsageReporter.status(this), safeBackKeyboard());
-            break;
-    }
-}
-
-// ==================== DEVICE CALLBACK ====================
-
-private void handleDeviceCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "status":
-            api.editMessageText(chatId, messageId,
-                    buildDeviceStatusText(), safeBackKeyboard());
-            break;
-    }
-}
-
-// ==================== SECURITY CALLBACK ====================
-
-private void handleSecurityCallback(long chatId, int messageId, String action) {
-    switch (action) {
-        case "pinstatus": {
-            boolean pinSet = PinManager.hasPin(this);
-            boolean pinLock = getSharedPreferences(PREF, MODE_PRIVATE)
-                    .getBoolean("pin_lock", false);
-            String s = "🔐 PIN Status\n"
-                    + "PIN set: " + (pinSet ? "yes" : "no") + "\n"
-                    + "Bot lock: " + (pinLock ? "ON" : "OFF") + "\n"
-                    + "Note: PIN can only be set locally in app.";
-            api.editMessageText(chatId, messageId, s, safeBackKeyboard());
-            break;
-        }
-        case "admin": {
-            boolean active = DeviceAdminHelper.isAdminActive(this);
-            String s = "🛡️ Device Admin: " + (active ? "active" : "not active");
-            api.editMessageText(chatId, messageId, s, safeBackKeyboard());
-            break;
+    private void handleNotifCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "on":
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putBoolean("notif_enabled", true).apply();
+                api.editMessageText(chatId, messageId,
+                        "🔔 Notifications monitoring ON. "
+                                + "Ensure Notification Access is granted.",
+                        safeBackKeyboard());
+                break;
+            case "off":
+                getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                        .putBoolean("notif_enabled", false).apply();
+                api.editMessageText(chatId, messageId,
+                        "🔕 Notifications monitoring OFF.", safeBackKeyboard());
+                break;
+            case "status": {
+                boolean on = getSharedPreferences(PREF, MODE_PRIVATE)
+                        .getBoolean("notif_enabled", true);
+                String s = "🔔 Notifications: " + (on ? "ON" : "OFF")
+                        + "\nAccess: " + (isNotificationAccessGranted() ? "granted" : "not granted");
+                api.editMessageText(chatId, messageId, s, safeBackKeyboard());
+                break;
+            }
         }
     }
-}
+
+    private boolean isNotificationAccessGranted() {
+        String flat = Settings.Secure.getString(getContentResolver(),
+                "enabled_notification_listeners");
+        return flat != null && flat.contains(getPackageName());
+    }
+
+    // ==================== USAGE CALLBACK ====================
+
+    private void handleUsageCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "today":
+                workers.submit(() -> api.sendMessage(chatId, AppUsageReporter.todayReport(this)));
+                api.editMessageText(chatId, messageId,
+                        "📊 Generating today's usage...", safeBackKeyboard());
+                break;
+            case "week":
+                workers.submit(() -> api.sendMessage(chatId, AppUsageReporter.weekReport(this)));
+                api.editMessageText(chatId, messageId,
+                        "📅 Generating weekly usage...", safeBackKeyboard());
+                break;
+            case "top":
+                workers.submit(() -> api.sendMessage(chatId, AppUsageReporter.topApps(this, 5)));
+                api.editMessageText(chatId, messageId,
+                        "🏆 Finding top apps...", safeBackKeyboard());
+                break;
+            case "history":
+                workers.submit(() -> api.sendMessage(chatId, AppUsageReporter.history(this)));
+                api.editMessageText(chatId, messageId,
+                        "📜 Fetching history...", safeBackKeyboard());
+                break;
+            case "status":
+                api.editMessageText(chatId, messageId,
+                        AppUsageReporter.status(this), safeBackKeyboard());
+                break;
+        }
+    }
+
+    // ==================== DEVICE CALLBACK ====================
+
+    private void handleDeviceCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "status":
+                api.editMessageText(chatId, messageId,
+                        buildDeviceStatusText(), safeBackKeyboard());
+                break;
+        }
+    }
+
+    // ==================== SECURITY CALLBACK ====================
+
+    private void handleSecurityCallback(long chatId, int messageId, String action) {
+        switch (action) {
+            case "pinstatus": {
+                boolean pinSet = PinManager.hasPin(this);
+                boolean pinLock = getSharedPreferences(PREF, MODE_PRIVATE)
+                        .getBoolean("pin_lock", false);
+                String s = "🔐 PIN Status\n"
+                        + "PIN set: " + (pinSet ? "yes" : "no") + "\n"
+                        + "Bot lock: " + (pinLock ? "ON" : "OFF") + "\n"
+                        + "Note: PIN can only be set locally in app.";
+                api.editMessageText(chatId, messageId, s, safeBackKeyboard());
+                break;
+            }
+            case "admin": {
+                boolean active = DeviceAdminHelper.isAdminActive(this);
+                String s = "🛡️ Device Admin: " + (active ? "active" : "not active");
+                api.editMessageText(chatId, messageId, s, safeBackKeyboard());
+                break;
+            }
+        }
+    }
 
     // ==================== COMMAND DISPATCH ====================
 
@@ -881,11 +866,13 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
                 // ---- General ----
                 case "/start":
                 case "/help":
-                    showMainInlineMenu(chatId, 0);
+                    try { showMainInlineMenu(chatId, 0); }
+                    catch (Exception e) { api.sendMessage(chatId, "Menu error: " + e.getMessage()); }
                     api.sendMessage(chatId, helpText());
                     break;
                 case "/menu":
-                    showMainInlineMenu(chatId, 0);
+                    try { showMainInlineMenu(chatId, 0); }
+                    catch (Exception e) { api.sendMessage(chatId, "Menu error: " + e.getMessage()); }
                     break;
                 case "/status":
                     api.sendMessage(chatId, buildDeviceStatusText());
@@ -1029,7 +1016,6 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
                     startScreenLockActivity(chatId);
                     break;
                 case "/screen_unlock": {
-                    // Telegram থেকে সরাসরি unlock হবে না — PIN যাচাই local Activity-তে
                     api.sendMessage(chatId,
                             "🔒 Screen lock must be unlocked on the device. "
                             + "Telegram cannot bypass local PIN.");
@@ -1133,7 +1119,7 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
                 case "/notify_instagram":
                 case "/notify_messenger":
                 case "/notification_preview": {
-                    String key = cmd.substring(1); // e.g. notify_whatsapp
+                    String key = cmd.substring(1);
                     String val = arg.trim().toLowerCase(Locale.ROOT);
                     if (val.equals("on")) {
                         getSharedPreferences(PREF, MODE_PRIVATE).edit()
@@ -1486,7 +1472,8 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
                 hideMenu(chatId);
                 return true;
             case BTN_BACK:
-                showMainInlineMenu(chatId, 0);
+                try { showMainInlineMenu(chatId, 0); }
+                catch (Exception e) { api.sendMessage(chatId, "Menu error: " + e.getMessage()); }
                 return true;
             case BTN_FILES:
                 showReplySubMenu(chatId, "📁 Files", new String[][]{
@@ -1582,7 +1569,6 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
 
     private void handleScreenshotCommand(long chatId) {
         if (!ScreenCaptureManager.hasConsent()) {
-            // consent নেই — Activity চালু করি
             getSharedPreferences(PREF, MODE_PRIVATE).edit()
                     .putString("screen_capture_mode", "screenshot")
                     .putLong("pending_rec_chat", chatId)
@@ -1599,7 +1585,6 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
             }
             return;
         }
-        // consent আছে — ScreenCaptureService চালু
         Intent svc = new Intent(this, ScreenCaptureService.class);
         svc.putExtra(ScreenCaptureService.EXTRA_CHAT_ID, chatId);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc);
@@ -1627,7 +1612,7 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
     }
 
     private boolean isScreenRecording() {
-        return false; // ScreenRecorderService এই flag সেট করে না; simplified
+        return false;
     }
 
     // ==================== SCREEN LOCK ACTIVITY ====================
@@ -1844,7 +1829,6 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
         api.sendPhoto(chatId, f, "photo: " + f.getName());
     }
 
-    // পেজিনেশন সহ gallery
     private void sendGallery(long chatId, int limit) {
         sendGalleryPage(chatId, 1);
     }
@@ -1961,7 +1945,7 @@ private void handleSecurityCallback(long chatId, int messageId, String action) {
         }
     }
 
-    // ==================== OTHER HANDLERS (app block, hide, keylog, etc.) ====================
+    // ==================== OTHER HANDLERS ====================
 
     private void startAppUsageMonitor(long chatId) {
         if (usageMonitor != null) {
